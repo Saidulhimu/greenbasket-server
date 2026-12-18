@@ -171,6 +171,9 @@ router.post('/google', async (req, res, next) => {
         user.storeId = store._id;
         await user.save();
       }
+    } else if (!user.photoURL && payload.picture) {
+      user.photoURL = payload.picture;
+      await user.save();
     }
 
     if (user.role === 'manager' && user.status === 'inactive') {
