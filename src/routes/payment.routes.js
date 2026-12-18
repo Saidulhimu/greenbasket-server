@@ -1,6 +1,7 @@
 import express from 'express';
 import Stripe from 'stripe';
 import Order from '../models/Order.js';
+import Product from '../models/Product.js';
 import Transaction from '../models/Transaction.js';
 import { verifyToken, requireRoles } from '../middleware/auth.js';
 import { buildAndCreateOrders } from '../services/orderService.js';
@@ -159,18 +160,38 @@ const handleSuccess = async (req, res) => {
   }
 };
 
+const cancelUnpaidOrdersAndRestoreStock = async (tranId, paymentStatus = 'Failed') => {
+  if (!tranId) return;
+  const regex = new RegExp(`^${tranId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`);
+  const orders = await Order.find({ transactionId: regex, paymentStatus: { $ne: 'Paid' } });
+
+  for (const order of orders) {
+    if (order.orderStatus !== 'cancel') {
+      for (const item of order.items) {
+        const product = await Product.findById(item.productId);
+        if (product) {
+          product.stockQuantity += item.quantity;
+          await product.save();
+        }
+      }
+      order.orderStatus = 'cancel';
+    }
+    order.paymentStatus = paymentStatus;
+    await order.save();
+  }
+
+  await Transaction.updateMany(
+    { transactionId: regex, paymentStatus: { $ne: 'Paid' } },
+    { paymentStatus }
+  );
+};
+
 const handleFail = async (req, res) => {
   const { clientUrl } = getBaseUrls(req);
   const tranId = req.query.tran_id || '';
   const orderNumber = req.query.order || '';
 
-  if (tranId) {
-    const regex = new RegExp(`^${tranId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`);
-    await Promise.all([
-      Transaction.updateMany({ transactionId: regex }, { paymentStatus: 'Failed' }),
-      Order.updateMany({ transactionId: regex }, { paymentStatus: 'Failed' }),
-    ]);
-  }
+  await cancelUnpaidOrdersAndRestoreStock(tranId, 'Failed');
 
   return res.redirect(
     302,
@@ -184,6 +205,8 @@ const handleCancel = async (req, res) => {
   const { clientUrl } = getBaseUrls(req);
   const tranId = req.query.tran_id || '';
   const orderNumber = req.query.order || '';
+
+  await cancelUnpaidOrdersAndRestoreStock(tranId, 'Unpaid');
 
   return res.redirect(
     302,

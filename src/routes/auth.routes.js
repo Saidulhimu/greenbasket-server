@@ -80,8 +80,10 @@ router.post('/register', async (req, res, next) => {
       await user.save();
     }
 
+    const token = signToken(user);
     res.status(201).json({
-      message: 'Account registered successfully. Please log in.',
+      message: 'Account registered successfully.',
+      token,
       user: sanitizeUser(user),
     });
   } catch (err) {
