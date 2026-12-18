@@ -1,3 +1,4 @@
+import dns from 'dns';
 import mongoose from 'mongoose';
 
 let cachedConnection = null;
@@ -12,10 +13,22 @@ export async function connectDB() {
     throw new Error('MONGODB_URI is not defined in environment variables.');
   }
 
-  cachedConnection = await mongoose.connect(uri, {
+  const options = {
     maxPoolSize: 10,
     serverSelectionTimeoutMS: 10000,
-  });
+  };
+
+  try {
+    cachedConnection = await mongoose.connect(uri, options);
+  } catch (err) {
+    // Fallback to public DNS resolvers when local ISP/Windows DNS blocks SRV lookups
+    if (String(err?.code || err?.message).includes('ECONNREFUSED') || String(err?.message).includes('querySrv')) {
+      dns.setServers(['8.8.8.8', '1.1.1.1']);
+      cachedConnection = await mongoose.connect(uri, options);
+    } else {
+      throw err;
+    }
+  }
 
   console.log(`MongoDB connected: ${mongoose.connection.host}`);
   return cachedConnection;

@@ -47,11 +47,6 @@ Rules:
 - Live Catalog JSON: ${JSON.stringify(catalogSummary)}`;
 
     const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({
-      model: 'gemini-2.0-flash',
-      systemInstruction,
-    });
-
     const formattedHistory = Array.isArray(history)
       ? history
           .filter((h) => h?.text && (h.role === 'user' || h.role === 'assistant'))
@@ -62,9 +57,31 @@ Rules:
           }))
       : [];
 
-    const chat = model.startChat({ history: formattedHistory });
-    const result = await chat.sendMessage(message.trim());
-    const reply = result.response.text();
+    const candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
+    let reply = '';
+    let lastError = null;
+
+    for (const modelName of candidateModels) {
+      try {
+        const model = genAI.getGenerativeModel({
+          model: modelName,
+          systemInstruction,
+        });
+        const chat = model.startChat({ history: formattedHistory });
+        const result = await chat.sendMessage(message.trim());
+        reply = result.response.text();
+        if (reply) break;
+      } catch (modelErr) {
+        lastError = modelErr;
+        if (modelErr?.status === 429 || String(modelErr?.message).includes('429')) {
+          throw modelErr;
+        }
+      }
+    }
+
+    if (!reply) {
+      throw lastError || new Error('No response returned from Gemini.');
+    }
 
     const replyLower = reply.toLowerCase();
     const recommendedProducts = catalog
