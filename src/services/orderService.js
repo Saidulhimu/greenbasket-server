@@ -17,8 +17,10 @@ export async function buildAndCreateOrders({ user, items, deliveryInfo, paymentM
     throw err;
   }
 
+  const fixedCustomerName = user?.name?.trim() || deliveryInfo?.customerName?.trim();
+
   if (
-    !deliveryInfo?.customerName?.trim() ||
+    !fixedCustomerName ||
     !deliveryInfo?.contactNumber?.trim() ||
     !deliveryInfo?.deliveryAddress?.trim()
   ) {
@@ -106,14 +108,14 @@ export async function buildAndCreateOrders({ user, items, deliveryInfo, paymentM
     const order = await Order.create({
       orderNumber,
       customerId: user._id,
-      customerName: deliveryInfo.customerName.trim(),
+      customerName: fixedCustomerName,
       customerEmail: user.email,
       storeId: bucket.storeId,
       storeName: bucket.storeName,
       managerId: bucket.managerId,
       items: bucket.items,
       deliveryInfo: {
-        customerName: deliveryInfo.customerName.trim(),
+        customerName: fixedCustomerName,
         contactNumber: deliveryInfo.contactNumber.trim(),
         deliveryAddress: deliveryInfo.deliveryAddress.trim(),
       },

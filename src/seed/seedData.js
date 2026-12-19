@@ -11,15 +11,16 @@ export async function seedIfEmpty() {
   const existingUsers = await User.countDocuments();
   if (existingUsers > 0) return false;
 
+  const adminPasswordHash = await bcrypt.hash('Mdsaidul', 10);
   const passwordHash = await bcrypt.hash('GreenBasket@2026', 10);
 
   const admin = await User.create({
-    name: 'GreenBasket Admin',
-    email: 'admin@greenbasket.market',
-    password: passwordHash,
+    name: 'Md Saidul Islam',
+    email: 'mdsaidul@gmail.com',
+    password: adminPasswordHash,
     role: 'admin',
     status: 'active',
-    photoURL: 'https://ui-avatars.com/api/?name=Admin&background=0F3D2E&color=fff',
+    photoURL: 'https://ui-avatars.com/api/?name=Md+Saidul&background=0F3D2E&color=fff',
     phone: '+880 1700-111111',
     address: 'Banani Head Office, Dhaka',
   });
