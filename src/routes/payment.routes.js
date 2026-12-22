@@ -3,6 +3,7 @@ import Stripe from 'stripe';
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
 import Transaction from '../models/Transaction.js';
+import Notification from '../models/Notification.js';
 import { verifyToken, requireRoles } from '../middleware/auth.js';
 import { buildAndCreateOrders } from '../services/orderService.js';
 
@@ -124,6 +125,8 @@ const handleSuccess = async (req, res) => {
 
     if (tranId && isPaid) {
       const regex = new RegExp(`^${tranId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`);
+      const paidOrders = await Order.find({ transactionId: regex });
+
       await Promise.all([
         Transaction.updateMany(
           { transactionId: regex },
@@ -134,6 +137,22 @@ const handleSuccess = async (req, res) => {
           { paymentStatus: 'Paid', orderStatus: 'confirm' }
         ),
       ]);
+
+      await Promise.all(
+        paidOrders.map((ord) =>
+          Notification.create({
+            recipientId: ord.managerId,
+            storeId: ord.storeId,
+            orderId: ord._id,
+            orderNumber: ord.orderNumber,
+            type: 'new_order',
+            title: 'New Paid Order Received',
+            message: `${ord.customerName} paid ৳${Number(ord.totalAmount || 0).toFixed(2)} via Stripe for ${ord.orderNumber}.`,
+            amount: ord.totalAmount,
+            customerName: ord.customerName,
+          })
+        )
+      );
 
       return res.redirect(
         302,

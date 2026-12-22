@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import Product from '../models/Product.js';
 import Order from '../models/Order.js';
 import Store from '../models/Store.js';
+import Notification from '../models/Notification.js';
 import { verifyToken, requireRoles } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -264,6 +265,18 @@ router.patch('/orders/:id/status', async (req, res, next) => {
     if (!order) {
       return res.status(404).json({ message: 'Order not found for your store.' });
     }
+
+    await Notification.create({
+      recipientId: order.customerId,
+      storeId: order.storeId,
+      orderId: order._id,
+      orderNumber: order.orderNumber,
+      type: 'order_status',
+      title: `Order ${order.orderNumber} Updated`,
+      message: `${order.storeName} updated your order status to "${orderStatus}".`,
+      amount: order.totalAmount,
+      customerName: order.customerName,
+    });
 
     res.json({ order });
   } catch (err) {

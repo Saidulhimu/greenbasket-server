@@ -2,6 +2,7 @@ import express from 'express';
 import mongoose from 'mongoose';
 import Order from '../models/Order.js';
 import Product from '../models/Product.js';
+import Notification from '../models/Notification.js';
 import { verifyToken, requireRoles } from '../middleware/auth.js';
 
 const router = express.Router();
@@ -98,6 +99,18 @@ router.patch('/orders/:id/cancel', async (req, res, next) => {
         await product.save();
       }
     }
+
+    await Notification.create({
+      recipientId: order.managerId,
+      storeId: order.storeId,
+      orderId: order._id,
+      orderNumber: order.orderNumber,
+      type: 'order_status',
+      title: `Order ${order.orderNumber} Cancelled`,
+      message: `${order.customerName} cancelled order ${order.orderNumber}. Stock has been restored.`,
+      amount: order.totalAmount,
+      customerName: order.customerName,
+    });
 
     res.json({ order });
   } catch (err) {

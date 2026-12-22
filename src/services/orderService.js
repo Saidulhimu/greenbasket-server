@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import Product from '../models/Product.js';
 import Order from '../models/Order.js';
 import Transaction from '../models/Transaction.js';
+import Notification from '../models/Notification.js';
 
 const generateCode = (prefix) =>
   `${prefix}-${Date.now().toString(36).toUpperCase()}-${crypto
@@ -147,6 +148,20 @@ export async function buildAndCreateOrders({ user, items, deliveryInfo, paymentM
         product.stockQuantity = Math.max(0, product.stockQuantity - item.quantity);
         await product.save();
       }
+    }
+
+    if (paymentMethod === 'cod') {
+      await Notification.create({
+        recipientId: bucket.managerId,
+        storeId: bucket.storeId,
+        orderId: order._id,
+        orderNumber: order.orderNumber,
+        type: 'new_order',
+        title: 'New Order Received (COD)',
+        message: `${fixedCustomerName} ordered ${bucket.items.length} item(s) worth ৳${order.totalAmount.toFixed(2)}.`,
+        amount: order.totalAmount,
+        customerName: fixedCustomerName,
+      });
     }
 
     createdOrders.push(order);
