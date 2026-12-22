@@ -30,7 +30,7 @@ const getStripeClient = () => {
 
 router.post('/init', verifyToken, requireRoles('customer'), async (req, res, next) => {
   try {
-    const { items, deliveryInfo } = req.body;
+    const { items, deliveryInfo, couponCode } = req.body;
     const stripe = getStripeClient();
 
     if (!stripe) {
@@ -45,7 +45,16 @@ router.post('/init', verifyToken, requireRoles('customer'), async (req, res, nex
       items,
       deliveryInfo,
       paymentMethod: 'stripe',
+      couponCode,
     });
+
+    if (result.totalPayable < 60) {
+      await cancelUnpaidOrdersAndRestoreStock(result.masterTransactionId, 'Failed');
+      return res.status(400).json({
+        message:
+          'Online card payment requires at least ৳60 payable after promo discount. Please choose Cash on Delivery for smaller totals.',
+      });
+    }
 
     const { serverUrl } = getBaseUrls(req);
     const primaryOrder = result.orders[0];
@@ -81,13 +90,14 @@ router.post('/init', verifyToken, requireRoles('customer'), async (req, res, nex
       return productLines;
     });
 
-    const session = await stripe.checkout.sessions.create({
+    const sessionPayload = {
       mode: 'payment',
       customer_email: req.user.email,
       line_items: lineItems,
       metadata: {
         tran_id: txPrefix,
         orderNumber: primaryOrder.orderNumber,
+        couponCode: result.appliedCoupon?.code || '',
       },
       success_url: `${serverUrl}/api/payments/success?session_id={CHECKOUT_SESSION_ID}&tran_id=${encodeURIComponent(
         txPrefix
@@ -95,7 +105,19 @@ router.post('/init', verifyToken, requireRoles('customer'), async (req, res, nex
       cancel_url: `${serverUrl}/api/payments/cancel?tran_id=${encodeURIComponent(
         txPrefix
       )}&order=${encodeURIComponent(primaryOrder.orderNumber)}`,
-    });
+    };
+
+    if (result.totalCouponDiscount > 0 && result.appliedCoupon?.code) {
+      const stripeCoupon = await stripe.coupons.create({
+        amount_off: Math.round(result.totalCouponDiscount * 100),
+        currency: 'bdt',
+        duration: 'once',
+        name: `Promo ${result.appliedCoupon.code}`,
+      });
+      sessionPayload.discounts = [{ coupon: stripeCoupon.id }];
+    }
+
+    const session = await stripe.checkout.sessions.create(sessionPayload);
 
     res.json({
       url: session.url,

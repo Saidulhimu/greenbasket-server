@@ -118,4 +118,69 @@ router.patch('/orders/:id/cancel', async (req, res, next) => {
   }
 });
 
+// Customer Wishlist Endpoints
+router.get('/wishlist', async (req, res, next) => {
+  try {
+    const wishlistIds = Array.isArray(req.user.wishlist) ? req.user.wishlist : [];
+    if (wishlistIds.length === 0) {
+      return res.json({ products: [], wishlistIds: [] });
+    }
+
+    const products = await Product.find({ _id: { $in: wishlistIds } }).sort({ createdAt: -1 });
+    const validIds = products.map((p) => p._id.toString());
+
+    res.json({ products, wishlistIds: validIds });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/wishlist/:productId/toggle', async (req, res, next) => {
+  try {
+    const { productId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(productId)) {
+      return res.status(404).json({ message: 'Product not found.' });
+    }
+
+    const productExists = await Product.exists({ _id: productId });
+    if (!productExists) {
+      return res.status(404).json({ message: 'Product not found.' });
+    }
+
+    const currentIds = (req.user.wishlist || []).map((id) => id.toString());
+    const alreadySaved = currentIds.includes(productId);
+
+    if (alreadySaved) {
+      req.user.wishlist = req.user.wishlist.filter((id) => id.toString() !== productId);
+    } else {
+      req.user.wishlist.push(new mongoose.Types.ObjectId(productId));
+    }
+
+    await req.user.save();
+    const updatedIds = req.user.wishlist.map((id) => id.toString());
+
+    res.json({
+      wishlisted: !alreadySaved,
+      wishlistIds: updatedIds,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/wishlist/:productId', async (req, res, next) => {
+  try {
+    const { productId } = req.params;
+    req.user.wishlist = (req.user.wishlist || []).filter((id) => id.toString() !== productId);
+    await req.user.save();
+
+    res.json({
+      wishlisted: false,
+      wishlistIds: req.user.wishlist.map((id) => id.toString()),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 export default router;

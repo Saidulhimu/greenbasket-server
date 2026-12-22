@@ -4,6 +4,7 @@ import Product from '../models/Product.js';
 import Order from '../models/Order.js';
 import Transaction from '../models/Transaction.js';
 import Notification from '../models/Notification.js';
+import Coupon from '../models/Coupon.js';
 
 const generateCode = (prefix) =>
   `${prefix}-${Date.now().toString(36).toUpperCase()}-${crypto
@@ -11,7 +12,71 @@ const generateCode = (prefix) =>
     .toString('hex')
     .toUpperCase()}`;
 
-export async function buildAndCreateOrders({ user, items, deliveryInfo, paymentMethod }) {
+export async function validateAndComputeCoupon({ code, subtotal }) {
+  const cleanCode = String(code || '').trim().toUpperCase();
+  if (!cleanCode) {
+    const err = new Error('Please enter a promo coupon code.');
+    err.status = 400;
+    throw err;
+  }
+
+  const coupon = await Coupon.findOne({ code: cleanCode });
+  if (!coupon || !coupon.isActive) {
+    const err = new Error('This coupon code is invalid or currently inactive.');
+    err.status = 404;
+    throw err;
+  }
+
+  if (coupon.expiresAt && new Date(coupon.expiresAt).getTime() < Date.now()) {
+    const err = new Error(`Coupon "${coupon.code}" has expired.`);
+    err.status = 400;
+    throw err;
+  }
+
+  if (coupon.usageLimit > 0 && coupon.usedCount >= coupon.usageLimit) {
+    const err = new Error(`Coupon "${coupon.code}" has reached its maximum usage limit.`);
+    err.status = 400;
+    throw err;
+  }
+
+  const orderSubtotal = Number(subtotal || 0);
+  if (coupon.minOrderAmount > 0 && orderSubtotal < coupon.minOrderAmount) {
+    const err = new Error(
+      `Minimum order amount of ৳${coupon.minOrderAmount} is required to use "${coupon.code}".`
+    );
+    err.status = 400;
+    throw err;
+  }
+
+  let discountAmount = 0;
+  if (coupon.discountType === 'percent') {
+    discountAmount = (orderSubtotal * Number(coupon.discountValue || 0)) / 100;
+    if (coupon.maxDiscountAmount > 0) {
+      discountAmount = Math.min(discountAmount, Number(coupon.maxDiscountAmount));
+    }
+  } else {
+    discountAmount = Number(coupon.discountValue || 0);
+  }
+
+  discountAmount = Math.max(0, Math.min(orderSubtotal, Number(discountAmount.toFixed(2))));
+
+  return {
+    coupon,
+    code: coupon.code,
+    title: coupon.title,
+    discountType: coupon.discountType,
+    discountValue: coupon.discountValue,
+    discountAmount,
+  };
+}
+
+export async function buildAndCreateOrders({
+  user,
+  items,
+  deliveryInfo,
+  paymentMethod,
+  couponCode = '',
+}) {
   if (!Array.isArray(items) || items.length === 0) {
     const err = new Error('Cart items are required to place an order.');
     err.status = 400;
@@ -93,18 +158,50 @@ export async function buildAndCreateOrders({ user, items, deliveryInfo, paymentM
   }
 
   const sharedDeliveryCharge = grandSubtotal >= 1200 ? 0 : 60;
+
+  let appliedCoupon = null;
+  let remainingCouponDiscount = 0;
+  if (String(couponCode || '').trim()) {
+    appliedCoupon = await validateAndComputeCoupon({
+      code: couponCode,
+      subtotal: grandSubtotal,
+    });
+    remainingCouponDiscount = appliedCoupon.discountAmount;
+  }
+
   const masterTransactionId = generateCode('GBTX');
   const createdOrders = [];
+  const totalBuckets = storeBuckets.size;
   let bucketIndex = 0;
 
   for (const bucket of storeBuckets.values()) {
     const deliveryCharge = bucketIndex === 0 ? sharedDeliveryCharge : 0;
     bucketIndex += 1;
 
-    const totalAmount = Number((bucket.effectiveTotal + deliveryCharge).toFixed(2));
+    let bucketCouponDiscount = 0;
+    if (appliedCoupon && remainingCouponDiscount > 0 && grandSubtotal > 0) {
+      if (bucketIndex === totalBuckets) {
+        bucketCouponDiscount = Math.min(bucket.effectiveTotal, remainingCouponDiscount);
+      } else {
+        const share = (bucket.effectiveTotal / grandSubtotal) * appliedCoupon.discountAmount;
+        bucketCouponDiscount = Math.min(
+          bucket.effectiveTotal,
+          Number(share.toFixed(2)),
+          remainingCouponDiscount
+        );
+      }
+      bucketCouponDiscount = Number(bucketCouponDiscount.toFixed(2));
+      remainingCouponDiscount = Number(
+        Math.max(0, remainingCouponDiscount - bucketCouponDiscount).toFixed(2)
+      );
+    }
+
+    const totalAmount = Number(
+      Math.max(0, bucket.effectiveTotal - bucketCouponDiscount + deliveryCharge).toFixed(2)
+    );
     const orderNumber = generateCode('GB');
     const txId =
-      storeBuckets.size > 1 ? `${masterTransactionId}-${bucketIndex}` : masterTransactionId;
+      totalBuckets > 1 ? `${masterTransactionId}-${bucketIndex}` : masterTransactionId;
 
     const order = await Order.create({
       orderNumber,
@@ -122,6 +219,8 @@ export async function buildAndCreateOrders({ user, items, deliveryInfo, paymentM
       },
       subtotal: Number(bucket.subtotal.toFixed(2)),
       discount: Number(bucket.discount.toFixed(2)),
+      couponCode: appliedCoupon ? appliedCoupon.code : '',
+      couponDiscount: bucketCouponDiscount,
       deliveryCharge,
       totalAmount,
       paymentMethod,
@@ -167,9 +266,19 @@ export async function buildAndCreateOrders({ user, items, deliveryInfo, paymentM
     createdOrders.push(order);
   }
 
+  if (appliedCoupon?.coupon) {
+    await Coupon.findByIdAndUpdate(appliedCoupon.coupon._id, { $inc: { usedCount: 1 } });
+  }
+
+  const totalCouponDiscount = Number(
+    createdOrders.reduce((acc, o) => acc + Number(o.couponDiscount || 0), 0).toFixed(2)
+  );
+
   return {
     orders: createdOrders,
     masterTransactionId,
+    appliedCoupon: appliedCoupon ? { code: appliedCoupon.code, title: appliedCoupon.title } : null,
+    totalCouponDiscount,
     totalPayable: Number(
       createdOrders.reduce((acc, o) => acc + o.totalAmount, 0).toFixed(2)
     ),

@@ -42,7 +42,7 @@ router.get('/overview', async (req, res, next) => {
   try {
     const managerObjectId = new mongoose.Types.ObjectId(req.user._id);
 
-    const [productStats, orderStats] = await Promise.all([
+    const [productStats, orderStats, lowStockItems] = await Promise.all([
       Product.aggregate([
         { $match: { managerId: managerObjectId } },
         {
@@ -92,6 +92,10 @@ router.get('/overview', async (req, res, next) => {
           },
         },
       ]),
+      Product.find({ managerId: managerObjectId, stockQuantity: { $lte: 5 } })
+        .select('name category unit stockQuantity availability image regularPrice discountedPrice')
+        .sort({ stockQuantity: 1, updatedAt: -1 })
+        .limit(8),
     ]);
 
     const pAgg = productStats[0] || {};
@@ -107,6 +111,7 @@ router.get('/overview', async (req, res, next) => {
         pendingOrders: oAgg.pendingOrders || 0,
         completedOrders: oAgg.completedOrders || 0,
         totalSales: Number((oAgg.totalSales || 0).toFixed(2)),
+        lowStockItems,
       },
     });
   } catch (err) {
@@ -208,6 +213,38 @@ router.patch('/products/:id', async (req, res, next) => {
       if (req.body[key] !== undefined) {
         product[key] = req.body[key];
       }
+    }
+
+    await product.save();
+    res.json({ product });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/products/:id/restock', async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ message: 'Product not found.' });
+    }
+
+    const product = await Product.findOne({ _id: id, managerId: req.user._id });
+    if (!product) {
+      return res.status(404).json({ message: 'Product not found in your assigned store.' });
+    }
+
+    if (req.body.addStock !== undefined) {
+      const delta = Math.max(1, parseInt(req.body.addStock, 10) || 0);
+      product.stockQuantity = Math.max(0, Number(product.stockQuantity || 0) + delta);
+    } else if (req.body.stockQuantity !== undefined) {
+      const nextStock = parseInt(req.body.stockQuantity, 10);
+      if (Number.isNaN(nextStock) || nextStock < 0) {
+        return res.status(400).json({ message: 'Stock quantity must be 0 or more.' });
+      }
+      product.stockQuantity = nextStock;
+    } else {
+      return res.status(400).json({ message: 'Provide addStock or stockQuantity to restock.' });
     }
 
     await product.save();

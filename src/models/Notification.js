@@ -22,8 +22,12 @@ const notificationSchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ['new_order', 'order_status'],
+      enum: ['new_order', 'order_status', 'promo_coupon'],
       default: 'new_order',
+    },
+    couponCode: {
+      type: String,
+      default: '',
     },
     title: {
       type: String,
