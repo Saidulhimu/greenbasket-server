@@ -38,6 +38,10 @@ const productSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    images: {
+      type: [String],
+      default: [],
+    },
     unit: {
       type: String,
       required: true,
@@ -80,6 +84,16 @@ const productSchema = new mongoose.Schema(
 );
 
 productSchema.pre('save', function (next) {
+  const cleanGallery = Array.isArray(this.images)
+    ? this.images.map((img) => String(img || '').trim()).filter(Boolean).slice(0, 3)
+    : [];
+  if (cleanGallery.length > 0) {
+    this.images = cleanGallery;
+    this.image = cleanGallery[0];
+  } else if (this.image) {
+    this.images = [this.image];
+  }
+
   const reg = Number(this.regularPrice || 0);
   const discPrice = Number(this.discountedPrice || 0);
   if (discPrice > 0 && discPrice < reg) {

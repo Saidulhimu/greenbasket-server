@@ -128,17 +128,26 @@ router.post('/products', async (req, res, next) => {
     const {
       name,
       category,
-      storeName,
       description,
       regularPrice,
       discountedPrice,
       unit,
       stockQuantity,
       image,
+      images,
     } = req.body;
 
-    if (!name?.trim() || !category?.trim() || !image?.trim()) {
-      return res.status(400).json({ message: 'Product name, category, and image are required.' });
+    const gallery = Array.isArray(images)
+      ? images.map((img) => String(img || '').trim()).filter(Boolean).slice(0, 3)
+      : [];
+    if (gallery.length === 0 && image?.trim()) {
+      gallery.push(image.trim());
+    }
+
+    if (!name?.trim() || !category?.trim() || gallery.length === 0) {
+      return res.status(400).json({
+        message: 'Product name, category, and at least one product image are required.',
+      });
     }
 
     const regPrice = Number(regularPrice);
@@ -154,14 +163,15 @@ router.post('/products', async (req, res, next) => {
       name: name.trim(),
       category: category.trim(),
       storeId,
-      storeName: storeName?.trim() || assignedStoreName,
+      storeName: assignedStoreName,
       managerId: req.user._id,
       description: description?.trim() || '',
       regularPrice: regPrice,
       discountedPrice: discPrice,
       unit: unit?.trim() || '1 kg',
       stockQuantity: Math.max(0, Number(stockQuantity || 0)),
-      image: image.trim(),
+      image: gallery[0],
+      images: gallery,
     });
 
     res.status(201).json({ product });
@@ -191,6 +201,7 @@ router.patch('/products/:id', async (req, res, next) => {
       'discountedPrice',
       'stockQuantity',
       'image',
+      'images',
     ];
     for (const key of fields) {
       if (req.body[key] !== undefined) {
