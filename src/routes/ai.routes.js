@@ -55,6 +55,15 @@ function sanitizeGeminiHistory(history = []) {
   return alternating;
 }
 
+function formatRecommended(items) {
+  return items.map((p) => {
+    const reg = Number(p.regularPrice || 0);
+    const disc = Number(p.discountedPrice || 0);
+    const price = disc > 0 && disc < reg ? disc : reg;
+    return { ...p, price };
+  });
+}
+
 function buildSmartCatalogFallback(message, catalog) {
   const q = message.toLowerCase();
   const inStock = catalog.filter((p) => Number(p.stockQuantity || 0) > 0);
@@ -66,7 +75,7 @@ function buildSmartCatalogFallback(message, catalog) {
     return {
       reply:
         'Common grocery units on GreenBasket:\n• kg (kilogram) & g (gram): Used for produce, rice, lentils, meat, and spices (1 kg = 1,000 g).\n• L (litre) & ml (millilitre): Used for milk, cooking oil, and juices (1 L = 1,000 ml).\n• pcs (pieces): Used for counted items like eggs or packs.',
-      recommendedProducts: inStock.slice(0, 3),
+      recommendedProducts: formatRecommended(inStock.slice(0, 3)),
     };
   }
 
@@ -90,7 +99,7 @@ function buildSmartCatalogFallback(message, catalog) {
       picks.length > 0
         ? 'Here are fresh in-stock picks from our GreenBasket stores right now. Click any item below to view full details or add it to your basket!'
         : 'Browse our Shop page to explore all available fresh produce, dairy, grains, and pantry items.',
-    recommendedProducts: picks,
+    recommendedProducts: formatRecommended(picks),
   };
 }
 
@@ -129,7 +138,10 @@ router.post('/chat', async (req, res) => {
 
     const compactCatalog = catalog
       .map((p) => {
-        const price = p.discountedPrice > 0 ? p.discountedPrice : p.regularPrice;
+        const price =
+          p.discountedPrice > 0 && p.discountedPrice < p.regularPrice
+            ? p.discountedPrice
+            : p.regularPrice;
         const status = p.stockQuantity > 0 ? `${p.stockQuantity} in stock` : 'Out of Stock';
         return `- ${p.name} | ${p.category} | ${p.storeName} | ${p.unit} | ৳${price} | ${status}`;
       })
@@ -191,9 +203,11 @@ ${compactCatalog}`;
     }
 
     const replyLower = reply.toLowerCase();
-    const recommendedProducts = catalog
-      .filter((p) => p.stockQuantity > 0 && replyLower.includes(p.name.toLowerCase()))
-      .slice(0, 3);
+    const recommendedProducts = formatRecommended(
+      catalog
+        .filter((p) => p.stockQuantity > 0 && replyLower.includes(p.name.toLowerCase()))
+        .slice(0, 3)
+    );
 
     res.json({
       reply,
