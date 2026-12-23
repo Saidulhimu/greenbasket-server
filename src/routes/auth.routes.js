@@ -98,7 +98,9 @@ router.post('/login', async (req, res, next) => {
       return res.status(400).json({ message: 'Email and password are required.' });
     }
 
-    const user = await User.findOne({ email: email.trim().toLowerCase() }).select('+password');
+    const user = await User.findOne({ email: email.trim().toLowerCase() })
+      .select('+password')
+      .lean();
     if (!user || !user.password) {
       return res.status(401).json({ message: 'Invalid email or password.' });
     }

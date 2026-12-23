@@ -61,7 +61,7 @@ router.get('/', async (req, res, next) => {
     const skip = (pageNum - 1) * limitNum;
 
     const [products, total] = await Promise.all([
-      Product.find(filter).sort(sortOrder).skip(skip).limit(limitNum),
+      Product.find(filter).sort(sortOrder).skip(skip).limit(limitNum).lean(),
       Product.countDocuments(filter),
     ]);
 

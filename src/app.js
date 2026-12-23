@@ -41,15 +41,15 @@ app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(morgan('dev'));
 
-// Ensure DB connection (and initial seed) for serverless & standard deployments
-let seededOnce = false;
+// Ensure DB connection (and shared initial seed check) for serverless & standard deployments
+let seedInitPromise = null;
 app.use(async (req, res, next) => {
   try {
     await connectDB();
-    if (!seededOnce) {
-      seededOnce = true;
-      await seedIfEmpty().catch((e) => console.warn('Seed skipped:', e.message));
+    if (!seedInitPromise) {
+      seedInitPromise = seedIfEmpty().catch((e) => console.warn('Seed skipped:', e.message));
     }
+    await seedInitPromise;
     next();
   } catch (err) {
     next(err);

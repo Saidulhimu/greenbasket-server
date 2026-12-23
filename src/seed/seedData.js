@@ -8,7 +8,7 @@ import Order from '../models/Order.js';
 import Transaction from '../models/Transaction.js';
 
 export async function seedIfEmpty() {
-  const existingUsers = await User.countDocuments();
+  const existingUsers = await User.estimatedDocumentCount();
   if (existingUsers > 0) return false;
 
   const adminPasswordHash = await bcrypt.hash('Mdsaidul', 10);
